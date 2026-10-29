@@ -91,6 +91,7 @@ public static class TransactionEndpoints
             query = q.Sort switch
             {
                 "date_asc" => query.OrderBy(t => t.Date).ThenBy(t => t.Id),
+                "created_desc" => query.OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id),
                 "amount_desc" => query.OrderByDescending(t => t.Amount).ThenByDescending(t => t.Date),
                 "amount_asc" => query.OrderBy(t => t.Amount).ThenByDescending(t => t.Date),
                 _ => query.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id),
