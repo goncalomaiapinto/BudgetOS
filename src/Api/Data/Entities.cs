@@ -159,6 +159,31 @@ public class BudgetPlan
     public Account? Account { get; set; }
 }
 
+public enum ImportLineStatus
+{
+    Created,    // became a new transaction
+    Reconciled, // matched a transaction that was already there (manual or from a bank statement)
+    Invalid     // could not be read; kept so it shows up in every sync result and in the log
+}
+
+/// <summary>
+/// One line of an import file that has been processed. Its hash makes re-imports idempotent, and the link to the
+/// transaction keeps a reconciled transaction from being matched again by another line.
+/// </summary>
+public class ImportedLine
+{
+    /// <summary>SHA-256 (hex) of the normalized line plus its occurrence number in the file.</summary>
+    public string Hash { get; set; } = "";
+    public string Source { get; set; } = "";
+    public int LineNumber { get; set; }
+    public string RawLine { get; set; } = "";
+    public ImportLineStatus Status { get; set; }
+    public int? TransactionId { get; set; }
+    public Transaction? Transaction { get; set; }
+    public string? Message { get; set; }
+    public DateTime ProcessedAt { get; set; }
+}
+
 public class AppSetting
 {
     public string Key { get; set; } = "";

@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Api.Data;
 using Api.Endpoints;
 using Api.Hosting;
+using Api.Import;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -31,6 +32,12 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .AllowAnyMethod()));
 
 builder.Services.AddSingleton<DatabaseBackup>();
+
+// Apple Pay payments exported by the iPhone to iCloud Drive (see README).
+builder.Services.Configure<ApplePayOptions>(builder.Configuration.GetSection("ApplePay"));
+builder.Services.AddScoped<ApplePayImporter>();
+if (builder.Configuration.GetValue("ApplePay:ImportOnStartup", true))
+    builder.Services.AddHostedService<ApplePayStartupSync>();
 if (builder.Configuration.GetValue("Backups:Weekly", false))
     builder.Services.AddHostedService<WeeklyBackupService>();
 
@@ -74,6 +81,7 @@ api.MapSettingsEndpoints();
 api.MapAccountEndpoints();
 api.MapBudgetEndpoints();
 api.MapHoldingEndpoints();
+api.MapImportEndpoints();
 
 // Client-side routes (/orcamento, /investimentos, …) all load index.html; unknown /api/* stays a 404.
 app.MapFallbackToFile("{*path:regex(^(?!api/).*$)}", "index.html");

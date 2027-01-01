@@ -12,7 +12,7 @@ public static class Seed
             var categories = new (string Name, EntryType Type, string Color, string[] Subs)[]
             {
                 ("Receitas", EntryType.Income, "#1F497D",
-                    ["Vencimento", "Cartão Refeição", "Prendas", "Subsídios / Bónus", "IRS", "Outros"]),
+                    ["Vencimento", "Cartão Refeição", "Prendas", "Subsídios / Bónus", "IRS", "Reembolsos", "Outros"]),
                 ("Transportes", EntryType.Expense, "#4F81BD",
                     ["Mensalidade Carro", "Seguro Carro", "Manutenção Carro", "Combustível", "IUC"]),
                 ("Dia a Dia", EntryType.Expense, "#D2711C",

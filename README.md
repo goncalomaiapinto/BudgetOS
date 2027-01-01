@@ -27,9 +27,11 @@ categorias.
 8. [Saldo Anterior e saldo inicial](#saldo-anterior-e-saldo-inicial)
    - [Contas (bancos e cartão refeição)](#contas-bancos-e-cartão-refeição)
 9. [Backup e restauro](#backup-e-restauro)
-10. [Categorias](#categorias)
-11. [Roadmap / Fase 2](#roadmap--fase-2)
-12. [Troubleshooting](#troubleshooting)
+10. [Importação Apple Pay](#importação-apple-pay)
+11. [Testes](#testes)
+12. [Categorias](#categorias)
+13. [Roadmap / Fase 2](#roadmap--fase-2)
+14. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -320,6 +322,18 @@ subcategoria só pode estar ligada a um investimento.
 | Value | decimal(18,2) | valor lido na corretora/banco |
 | Note | nvarchar(200), opcional | |
 
+**ImportedLines** (linhas já processadas pelos importadores; hoje só o Apple Pay)
+
+| Campo | Tipo | Notas |
+|---|---|---|
+| Hash | nvarchar(64) | PK; SHA-256 da linha normalizada + nº de ocorrência no ficheiro |
+| Source | nvarchar(20) | `ApplePay` |
+| LineNumber / RawLine | int / nvarchar(1000) | onde estava e o texto original |
+| Status | texto | `Created`, `Reconciled` ou `Invalid` |
+| TransactionId | int, opcional | FK → Transactions (`SET NULL` ao apagar): a criada, ou a que já existia e foi conciliada |
+| Message | nvarchar(500), opcional | motivo (linha inválida, conciliação) |
+| ProcessedAt | datetime2 | |
+
 **AppSettings** (chave/valor)
 
 | Key | Value |
@@ -339,6 +353,7 @@ pt-PT. Os erros de validação são `400` com `errors: { campo: [mensagens] }`.
 | Método | Rota | Descrição |
 |---|---|---|
 | GET | `/api/health` | verificação de estado |
+| POST | `/api/import/apple-pay` | lê o ficheiro Apple Pay e importa as linhas novas ([ver abaixo](#importação-apple-pay)); devolve criadas, conciliadas, já importadas, linhas inválidas e avisos |
 | GET | `/api/transactions` | lista. Filtros: `from`, `to` (yyyy-MM-dd), `type`, `categoryId`, `subCategoryId`, `accountId`, `search` (descrição), `minAmount`, `maxAmount`. `sort` = `date_desc` (omissão) \| `date_asc` \| `amount_desc` \| `amount_asc`. `page`, `pageSize` (omissão 50, máx. 1000). Devolve `{ items, totalCount, page, pageSize, totals: { income, expense, net } }`, e os totais cobrem o filtro inteiro, não só a página. |
 | GET | `/api/transactions/{id}` | uma transação |
 | POST | `/api/transactions` | criar: `{ date, type, categoryId, subCategoryId?, accountId?, amount, description? }` (sem `accountId` → conta principal) |
@@ -530,6 +545,8 @@ com + (entrada) ou − (saída). O filtro Tipo tem a opção **Transferência**.
 - O rodapé mostra os totais do filtro atual: receitas, despesas e saldo.
 - Clicar numa linha edita-a. Os ícones à direita servem para editar e remover (com confirmação).
 - A tabela é paginada de 100 em 100.
+- **Sincronizar Apple Pay** (topo) importa os pagamentos novos do ficheiro no iCloud Drive; ver
+  [Importação Apple Pay](#importação-apple-pay).
 
 ### Categorias
 
@@ -610,6 +627,86 @@ Alternativa sem `sqlcmd`: no SSMS, clique com o botão direito na BD, depois **T
 
 ---
 
+## Importação Apple Pay
+
+Os pagamentos Apple Pay do iPhone entram sozinhos na app. O iPhone acrescenta uma linha a um ficheiro de texto no
+**iCloud Drive** por cada pagamento, e a app lê esse ficheiro **no arranque** e quando se carrega em
+**Transações › Sincronizar Apple Pay**. A app **só lê** o ficheiro: nunca o altera, apaga ou bloqueia.
+
+**Formato** (UTF-8, uma transação por linha, separada por `;`):
+
+```
+data;comerciante;valor;cartão
+2027-01-05 13:45:10;Padaria Exemplo;2,35 €;Cartão Exemplo
+2027-01-08 09:30:00;Loja Exemplo;-19,99 €;Cartão Exemplo
+```
+
+- `data`: `yyyy-MM-dd HH:mm:ss`. A transação fica com o dia.
+- `valor`: aceita `€`/`EUR` e vírgula decimal (`12,50`, `€1.234,56`). **Negativo = devolução**, que entra como receita
+  em Receitas › Reembolsos.
+- Uma primeira linha de cabeçalho (`data;…`) é ignorada.
+
+**No iPhone** (app Atalhos): uma automatização pessoal "Transação" (Wallet), com a ação *Acrescentar ao ficheiro de
+texto* no iCloud Drive, a escrever `Data atual` (formato personalizado `yyyy-MM-dd HH:mm:ss`), o comerciante, o valor
+e o cartão, separados por `;`.
+
+**Configuração** (secção `ApplePay`; o que é pessoal vai para `src/Api/appsettings.Production.local.json`, que não
+entra no Git):
+
+| Chave | Por omissão | O quê |
+|---|---|---|
+| `File` | `%USERPROFILE%\iCloudDrive\applepay.txt` | caminho do ficheiro |
+| `Cards` | vazio | nome do cartão no ficheiro → nome da conta na app, ex.: `{ "Cartão Exemplo": "Conta à ordem" }`. Um cartão com o nome de uma conta não precisa de entrada |
+| `FallbackSubCategory` | `Serviços/Outros` | "Categoria/Subcategoria" para comerciantes novos |
+| `ReconcileDays` | `3` | diferença máxima de dias para conciliar |
+| `ImportOnStartup` | `true` (`false` em desenvolvimento) | importar quando a app arranca |
+
+**Regras:**
+
+- **Reimportar não duplica.** Cada linha processada fica registada na tabela `ImportedLines`, com um hash da linha e do
+  número de ocorrência, para dois cafés iguais no mesmo minuto contarem como dois.
+- **Conciliação.** Se já existe uma transação na mesma conta, com o mesmo tipo e valor e data a ±`ReconcileDays`
+  dias (registada à mão ou vinda de um extrato), a linha fica ligada a ela e não se cria outra. Cada transação só
+  concilia com uma linha. A regra está em `Import/Reconciler.cs`.
+- **Categoria:** a que mais usou para a mesma descrição. Comerciantes nunca vistos vão para `FallbackSubCategory`,
+  com a descrição a começar por **`[rever]`**. Ao corrigir a categoria, tire o marcador, e a próxima compra nesse
+  comerciante já usa a categoria certa.
+- **Linhas inválidas** (data ou valor ilegível, campos a menos, **moeda que não é euro**) não param a importação.
+  Aparecem no resultado de cada sincronização e ficam no log (`app\logs`). As compras noutra moeda entram mais tarde
+  pelo extrato do banco, já em euros.
+- **Cartão sem conta associada:** o pagamento vai para a conta principal, com um aviso.
+- **O ficheiro ainda não existe** (antes do primeiro pagamento): não é erro, simplesmente não há nada a importar.
+- Apagar uma transação importada não a faz voltar na próxima sincronização.
+
+> ⚠️ **Extratos importados por fora da app podem duplicar despesas do Apple Pay.** A app ainda não tem um importador
+> de extratos. Os que foram feitos até agora (scripts e folhas de cálculo fora do repositório) não sabem que uma
+> despesa já entrou pelo Apple Pay. A conciliação só funciona num sentido: um pagamento Apple Pay que chega depois de
+> a despesa existir é conciliado, mas uma linha de extrato gravada por fora depois do Apple Pay cria uma segunda
+> transação. Antes de gravar um extrato por fora, ignore as linhas que já têm uma transação na mesma conta, com o
+> mesmo valor e data a ±3 dias. As do Apple Pay têm `Source = Import` e um `ImportHash` que começa por `applepay:`.
+
+---
+
+## Testes
+
+```
+test.cmd
+```
+
+ou `dotnet test tests/Api.Tests`. O projeto `tests/Api.Tests` (xUnit) tem:
+
+- testes sem base de dados para o leitor do ficheiro Apple Pay (formatos de valor, moedas, datas, linhas inválidas,
+  linhas repetidas) e para o `Reconciler`;
+- testes de integração do importador contra uma base **LocalDB descartável**, criada, migrada e apagada em cada
+  teste, com ficheiros temporários e dados inventados. **Nunca usam a base de dados real, o iCloud Drive nem dados
+  pessoais.**
+
+Convenção: um ficheiro `<Classe>Tests.cs` por classe testada. Os nomes dos testes descrevem o comportamento esperado
+(`Importing_twice_creates_once_…`). Casos de integração que tocam em SQL Server ficam contra LocalDB e nunca contra
+a base `OrcamentoPessoal`.
+
+---
+
 ## Categorias
 
 Tudo se faz na página **Categorias**, sem ir à base de dados. As categorias iniciais vêm do Excel:
@@ -648,7 +745,8 @@ Cada linha mostra **quantas transações** tem, para se perceber o impacto antes
 
 ## Roadmap / Fase 2
 
-- **Importação de extratos (CSV/Excel/PDF)** de ~6 meses:
+- **Importação de extratos (CSV/Excel/PDF)** de ~6 meses, reutilizando o `Reconciler` do Apple Pay no sentido
+  inverso (uma linha do extrato concilia com a transação Apple Pay que já existe):
   - um parser por banco, que mapeia colunas para data, valor, descrição e sinal;
   - calcular o `ImportHash` (ex.: SHA-256 de `conta|data|valor|descrição normalizada|nº de ocorrência no dia`) e
     gravar com `Source = Import`. O índice único filtrado garante que reimportar o mesmo extrato não duplica

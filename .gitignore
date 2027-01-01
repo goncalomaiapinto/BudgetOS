@@ -37,4 +37,10 @@ backups/
 *.pdf
 *.ofx
 *.qif
+# Apple Pay exports (normally only in iCloud Drive, never copied here)
+applepay*.txt
+
+# Test results
+TestResults/
+*.trx
 /pacote/

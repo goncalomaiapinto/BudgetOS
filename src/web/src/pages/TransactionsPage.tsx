@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { Modal } from '../components/Modal'
 import { Icon } from '../components/Icon'
 import { PeriodNav, monthLabel } from '../components/PeriodNav'
 import {
   api,
+  type ApplePaySync,
   type EntryType,
   type Transaction,
   type Transfer,
@@ -198,7 +200,8 @@ export default function TransactionsPage() {
     <div className="mx-auto max-w-6xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Transações</h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ApplePaySyncButton />
           <select
             className="input h-8 w-auto"
             value={period}
@@ -465,6 +468,70 @@ export default function TransactionsPage() {
         />
       )}
     </div>
+  )
+}
+
+/** Reads the Apple Pay file again (lines already imported are skipped) and shows what happened. */
+function ApplePaySyncButton() {
+  const { refresh, toast } = useApp()
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<ApplePaySync | null>(null)
+
+  const sync = async () => {
+    setBusy(true)
+    try {
+      const r = await api.imports.applePay()
+      refresh()
+      if (!r.fileFound || r.invalid.length > 0 || r.warnings.length > 0) setResult(r)
+      else toast(`Apple Pay: ${r.created} nova(s), ${r.reconciled} conciliada(s), ${r.alreadyImported} já importada(s).`)
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className="btn h-8" disabled={busy} onClick={sync} title="Importar os pagamentos Apple Pay do iCloud Drive">
+        <Icon name="swap" /> {busy ? 'A sincronizar…' : 'Sincronizar Apple Pay'}
+      </button>
+      {result && (
+        <Modal title="Sincronizar Apple Pay" onClose={() => setResult(null)} width="max-w-2xl">
+          {!result.fileFound ? (
+            <p className="text-sm">
+              O ficheiro <code className="text-xs">{result.file}</code> ainda não existe. Nada a importar — quando o iPhone o criar,
+              a importação passa a funcionar.
+            </p>
+          ) : (
+            <div className="space-y-3 text-sm">
+              <p>
+                <strong>{result.created}</strong> nova(s) · <strong>{result.reconciled}</strong> conciliada(s) com transações que já
+                existiam · <strong>{result.alreadyImported}</strong> já importada(s)
+              </p>
+              {result.warnings.map((w) => (
+                <p key={w} className="rounded-md bg-exp-row px-3 py-2">
+                  {w}
+                </p>
+              ))}
+              {result.invalid.length > 0 && (
+                <div>
+                  <p className="mb-1 font-medium">{result.invalid.length} linha(s) não importada(s):</p>
+                  <ul className="max-h-64 space-y-1 overflow-y-auto text-xs">
+                    {result.invalid.map((l) => (
+                      <li key={l.line} className="rounded border border-line px-2 py-1">
+                        <span className="text-muted">Linha {l.line}:</span> {l.message}
+                        <div className="truncate font-mono text-muted">{l.content}</div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </Modal>
+      )}
+    </>
   )
 }
 

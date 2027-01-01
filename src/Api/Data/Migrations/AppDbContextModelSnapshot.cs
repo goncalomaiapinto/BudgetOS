@@ -211,6 +211,47 @@ namespace Api.Data.Migrations
                     b.ToTable("HoldingValuations");
                 });
 
+            modelBuilder.Entity("Api.Data.ImportedLine", b =>
+                {
+                    b.Property<string>("Hash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("ProcessedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RawLine")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<int?>("TransactionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Hash");
+
+                    b.HasIndex("TransactionId");
+
+                    b.ToTable("ImportedLines");
+                });
+
             modelBuilder.Entity("Api.Data.SubCategory", b =>
                 {
                     b.Property<int>("Id")
@@ -384,6 +425,16 @@ namespace Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Holding");
+                });
+
+            modelBuilder.Entity("Api.Data.ImportedLine", b =>
+                {
+                    b.HasOne("Api.Data.Transaction", "Transaction")
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Transaction");
                 });
 
             modelBuilder.Entity("Api.Data.SubCategory", b =>

@@ -321,6 +321,17 @@ export interface Settings {
   startDate: string
 }
 
+/** Result of "Sincronizar Apple Pay". `invalid` lists every unreadable line in the file, also ones seen before. */
+export interface ApplePaySync {
+  file: string
+  fileFound: boolean
+  created: number
+  reconciled: number
+  alreadyImported: number
+  invalid: { line: number; content: string; message: string }[]
+  warnings: string[]
+}
+
 export interface DeleteOptions {
   moveToCategoryId?: number
   moveToSubCategoryId?: number | null
@@ -428,6 +439,9 @@ export const api = {
     updateValuation: (id: number, v: { date: string; value: number; note: string | null }) =>
       request<void>('PUT', `/valuations/${id}`, v),
     removeValuation: (id: number) => request<void>('DELETE', `/valuations/${id}`),
+  },
+  imports: {
+    applePay: () => request<ApplePaySync>('POST', '/import/apple-pay'),
   },
   settings: {
     get: () => request<Settings>('GET', '/settings'),
